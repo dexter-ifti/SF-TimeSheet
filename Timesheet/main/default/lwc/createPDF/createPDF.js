@@ -3,6 +3,7 @@ import getTimesheetLineItemsRecords from '@salesforce/apex/GetTimesheetLineItems
 import imageLogo from '@salesforce/resourceUrl/dbtLogo';
 import JS_PDF from '@salesforce/resourceUrl/jsPDF';
 import jsPDFAutoTable from '@salesforce/resourceUrl/jsPdfAutotable';
+import LightningAlert from 'lightning/alert';
 import { loadScript } from 'lightning/platformResourceLoader';
 import { LightningElement, api, track } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
@@ -64,7 +65,6 @@ export default class PdfGenerator extends LightningElement {
         try {
             this.isGeneratingPDF = true;
             await this.generateData();
-            this.showToast('Success', 'PDF generated successfully', 'success');
         } catch (error) {
             console.error('Error generating PDF:', error);
             this.showToast('Error', 'Failed to generate PDF', 'error');
@@ -97,9 +97,17 @@ export default class PdfGenerator extends LightningElement {
             this.Timesheet = timesheetData;
 
             const lineItems = await getTimesheetLineItemsRecords({ recId: this.recordId });
-            this.processLineItems(lineItems);
-            
+            if (!this.processLineItems(lineItems)) {
+                await LightningAlert.open({
+                    label: 'Cannot generate timesheet PDF',
+                    message: 'There are no attendance entries available for this timesheet period.',
+                    theme: 'warning'
+                });
+                return;
+            }
+
             await this.handleGeneratePDF();
+            this.showToast('Success', 'PDF generated successfully', 'success');
         } catch (error) {
             console.error('Error generating data:', error);
             throw error;
@@ -144,45 +152,48 @@ export default class PdfGenerator extends LightningElement {
         return String(sfDate).split('T')[0].split(' ')[0];
     }
 
+    get startDate() {
+        return this.Timesheet?.dbt__Start_Date__c ?? this.Timesheet?.Start_Date__c;
+    }
+
+    get endDate() {
+        return this.Timesheet?.dbt__End_Date__c ?? this.Timesheet?.End_Date__c;
+    }
+
     /**
-     * @description Processes timesheet line items
-     * (Rewritten to use local-midnight Date creation to avoid timezone shifts)
+     * Builds daily report rows when there is attendance within the timesheet period.
      */
     processLineItems(lineItems) {
-        const startDateLocal = this.parseDateAsLocal(this.Timesheet.dbt__Start_Date__c);
-        const endDateLocal = this.parseDateAsLocal(this.Timesheet.dbt__End_Date__c);
-        if (!startDateLocal || !endDateLocal) {
-            this.TimesheetLineItems = [];
-            return;
+        this.TimesheetLineItems = [];
+        const startDate = this.extractYMDFromSFDate(this.startDate);
+        const endDate = this.extractYMDFromSFDate(this.endDate);
+        if (!lineItems?.length || !startDate || !endDate || startDate > endDate) {
+            return false;
         }
 
-        const tempLineItems = [];
-        const dateCursor = new Date(startDateLocal); // local
+        const hoursByDate = new Map();
+        for (const item of lineItems) {
+            const date = this.extractYMDFromSFDate(item.dbt__Date__c ?? item.Date__c);
+            if (date >= startDate && date <= endDate) {
+                hoursByDate.set(date, String(item.duration ?? 0));
+            }
+        }
+        if (!hoursByDate.size) {
+            return false;
+        }
 
-        while (dateCursor <= endDateLocal) {
-            const yyyyMmDd = this.formatYMD(dateCursor);
-            tempLineItems.push({
-                dbt__Date__c: yyyyMmDd,
-                duration: "0",
+        const dateCursor = this.parseDateAsLocal(startDate);
+        const lastDate = this.parseDateAsLocal(endDate);
+        while (dateCursor <= lastDate) {
+            const date = this.formatYMD(dateCursor);
+            this.TimesheetLineItems.push({
+                dbt__Date__c: date,
+                duration: hoursByDate.get(date) ?? '0',
                 Day: this.weekdays[dateCursor.getDay()]
             });
-            dateCursor.setDate(dateCursor.getDate() + 1); // increments local day
+            dateCursor.setDate(dateCursor.getDate() + 1);
         }
-
-        // Normalize incoming items to YYYY-MM-DD before matching
-        const normalizedItems = (lineItems || []).map(item => ({
-            ymd: this.extractYMDFromSFDate(item.dbt__Date__c),
-            duration: item.duration != null ? String(item.duration) : "0"
-        }));
-
-        tempLineItems.forEach(row => {
-            const found = normalizedItems.find(it => it.ymd === row.dbt__Date__c);
-            if (found) {
-                row.duration = found.duration;
-            }
-        });
-
-        this.TimesheetLineItems = tempLineItems;
+        return this.TimesheetLineItems.length > 0;
     }
 
     /**
@@ -198,7 +209,7 @@ export default class PdfGenerator extends LightningElement {
         this.addHeader(doc);
         this.addTable(doc);
 
-        doc.save(`${this.Timesheet?.dbt__Employee__r?.Name || "Unknown Contractor"}_Timesheet_${this.Timesheet?.dbt__End_Date__c || 'generated'}.pdf`);
+        doc.save(`${this.Timesheet?.dbt__Employee__r?.Name || "Unknown Contractor"}_Timesheet_${this.endDate || 'generated'}.pdf`);
     }
 
     /**
@@ -208,7 +219,7 @@ export default class PdfGenerator extends LightningElement {
         const contractorName = this.Timesheet?.dbt__Employee__r?.Name || "Unknown Contractor";
         const clientManagerName = this.Timesheet?.dbt__Employee__r?.dbt__Client_Manager__r?.Name || "Unknown Manager";
         const clientManagerEmail = this.Timesheet?.dbt__Employee__r?.dbt__Client_Manager_email__c || "No Email Provided";
-        const fortnightEnding = this.Timesheet?.dbt__End_Date__c || "Unknown Date";
+        const fortnightEnding = this.endDate || "Unknown Date";
         const billableHours = this.Timesheet?.dbt__Billable_Hours__c || "0";
         const totalHours = this.Timesheet?.dbt__Total_Hours__c || "0";
 
@@ -217,7 +228,7 @@ export default class PdfGenerator extends LightningElement {
 
         doc.setFontSize(22);
         doc.setTextColor(0, 56, 101);
-        doc.text(`Timesheet_${this.Timesheet?.dbt__Start_Date__c || 'NA'}_${this.Timesheet?.dbt__End_Date__c || 'Na'}`, 18, this.tableRowStart - 20); 
+        doc.text(`Timesheet_${this.startDate || 'NA'}_${this.endDate || 'Na'}`, 18, this.tableRowStart - 20);
         doc.setFontSize(12);
         doc.setTextColor(0, 0, 0);
 

@@ -1,0 +1,31 @@
+<template>
+    <template lwc:if={canExport}>
+        <lightning-card title="Download Project Timesheet">
+            <div class="slds-p-around_medium">
+                <div class="slds-grid slds-wrap slds-gutters_small">
+                    <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                        <lightning-input type="date" label="Start Date" class="start-date" required disabled={isGenerating}>
+                        </lightning-input>
+                    </div>
+                    <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                        <lightning-input type="date" label="End Date" class="end-date" required disabled={isGenerating}>
+                        </lightning-input>
+                    </div>
+                </div>
+                <div class="slds-m-top_medium slds-align_absolute-center">
+                    <lightning-button label="Download PDF" variant="brand" onclick={handleDownload} disabled={isGenerating}>
+                    </lightning-button>
+                </div>
+                <a class="pdf-download" hidden>Download project timesheet PDF</a>
+                <template lwc:if={downloadUrl}>
+                    <p class="slds-m-top_small slds-text-align_center">
+                        <a href={downloadUrl} download={downloadFileName}>Download the generated PDF</a>
+                    </p>
+                </template>
+                <template lwc:if={isGenerating}>
+                    <lightning-spinner alternative-text="Generating project timesheet PDF" size="small"></lightning-spinner>
+                </template>
+            </div>
+        </lightning-card>
+    </template>
+</template>

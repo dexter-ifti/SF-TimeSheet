@@ -3,6 +3,7 @@ import getTimesheetsLineItems from '@salesforce/apex/GetRangeOfTimesheetsLineIte
 import imageLogo from '@salesforce/resourceUrl/dbtLogo';
 import JS_PDF from '@salesforce/resourceUrl/jsPDF';
 import jsPDFAutoTable from '@salesforce/resourceUrl/jsPdfAutotable';
+import LightningAlert from 'lightning/alert';
 import { loadScript } from 'lightning/platformResourceLoader';
 import { LightningElement, api, track } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
@@ -125,7 +126,11 @@ export default class CreateEmployeeTimesheet extends LightningElement {
             ]);
 
             if (!lineItems?.length) {
-                this.showToast('Warning', 'No Timesheet Items found for the selected period.', 'warning');
+                await LightningAlert.open({
+                    label: 'Cannot generate timesheet PDF',
+                    message: 'There are no attendance entries available for the selected period.',
+                    theme: 'warning'
+                });
                 return;
             }
 
