@@ -302,6 +302,53 @@ public class TimesheetLineItemTriggerHandlerTest {
         }
     }
 
+    @isTest
+    public static void changingTheTimesheetEmployeeMovesItsLineItems(){
+        Timesheet__c timesheet = [Select Id, Employee__c from Timesheet__c LIMIT 1];
+        Project__c project = [Select Id from Project__c LIMIT 1];
+        Employee__c other = new Employee__c(Name = 'Other Employee', Employment_Type__c = 'Full Time');
+        insert other;
+        Timesheet__c untouched = createTimesheet(timesheet.Employee__c, UserInfo.getUserId());
+        insert untouched;
+        insert new List<Timesheet_Line_Item__c>{
+            rowFor(timesheet, project, 'Testing', 5), rowFor(timesheet, project, 'Meeting', 3), rowFor(untouched, project, 'Testing', 2)
+        };
+        project.Billable__c = 'No';
+        update project;
+
+        Test.startTest();
+        update new Timesheet__c(Id = timesheet.Id, Employee__c = other.Id);
+        Test.stopTest();
+
+        List<Timesheet_Line_Item__c> moved = [SELECT Employee__c, Billable__c FROM Timesheet_Line_Item__c WHERE Timesheet__c = :timesheet.Id];
+        Assert.areEqual(2, moved.size());
+        for(Timesheet_Line_Item__c row : moved){
+            Assert.areEqual(other.Id, row.Employee__c, 'The line item follows its timesheet');
+            Assert.areEqual('Yes', row.Billable__c, 'The recorded billable flag stays');
+        }
+        Assert.areEqual(timesheet.Employee__c, [SELECT Employee__c FROM Timesheet_Line_Item__c WHERE Timesheet__c = :untouched.Id].Employee__c,
+            'Other timesheets keep their employee');
+    }
+
+    @isTest
+    public static void changingTheTimesheetEmployeeIsRefusedOverTheDailyMaximum(){
+        Timesheet__c timesheet = [Select Id, Employee__c from Timesheet__c LIMIT 1];
+        Project__c project = [Select Id from Project__c LIMIT 1];
+        Employee__c other = new Employee__c(Name = 'Busy Employee', Employment_Type__c = 'Full Time');
+        insert other;
+        Timesheet__c busy = createTimesheet(other.Id, UserInfo.getUserId());
+        insert busy;
+        insert rowFor(busy, project, 'Testing', 20);
+        insert new List<Timesheet_Line_Item__c>{ rowFor(timesheet, project, 'Testing', 3), rowFor(timesheet, project, 'Meeting', 3) };
+
+        Database.SaveResult result = Database.update(new Timesheet__c(Id = timesheet.Id, Employee__c = other.Id), false);
+
+        Assert.isFalse(result.isSuccess(), '26 hours on one day must be refused');
+        Assert.isTrue(result.getErrors()[0].getMessage().contains('cannot be moved to this employee'), result.getErrors()[0].getMessage());
+        Assert.areEqual(timesheet.Employee__c, [SELECT Employee__c FROM Timesheet__c WHERE Id = :timesheet.Id].Employee__c, 'The timesheet keeps its employee');
+        Assert.areEqual(2, [SELECT COUNT() FROM Timesheet_Line_Item__c WHERE Timesheet__c = :timesheet.Id AND Employee__c = :timesheet.Employee__c]);
+    }
+
     private static Timesheet_Line_Item__c createTimesheetLineItem(Id timesheetId, Id projectId){
         Timesheet_Line_Item__c timesheetLineItem = new Timesheet_Line_Item__c();
         timesheetLineItem.Type__c = 'Attendance';

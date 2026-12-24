@@ -1,5 +1,7 @@
 public with sharing class TimesheetLineItemTriggerHandler {
     private static String errorMessage = 'You do not have access, Please contact system admin';
+    // True while syncEmployee runs: moving a row to another employee must not reset its recorded billable flag
+    private static Boolean keepBillable = false;
     
     public static void beforeInsert(List<Timesheet_Line_Item__c> timesheetLineItems){
         checkForDuplicateTimesheetLineItem(timesheetLineItems);
@@ -11,9 +13,44 @@ public with sharing class TimesheetLineItemTriggerHandler {
 
     public static void beforeUpdate(List<Timesheet_Line_Item__c> timesheetLineItems){
         checkForDuplicateTimesheetLineItem(timesheetLineItems);
-        updateBillableField(timesheetLineItems);
+        if(!keepBillable){
+            updateBillableField(timesheetLineItems);
+        }
         LeaveValidator.checkLineItems(timesheetLineItems);
         checkDayTotals(timesheetLineItems);
+    }
+
+    /**
+     * @description Copies a changed timesheet employee to the timesheet's line items. The dashboard, accrual and daily
+     *              limit read the employee from the line item. When a line item refuses the new employee (for example
+     *              because of the daily maximum), the change of the timesheet is refused too.
+     */
+    public static void syncEmployee(Map<Id, Timesheet__c> newTimesheets, Map<Id, Timesheet__c> oldTimesheets){
+        Set<Id> changedIds = new Set<Id>();
+        for(Timesheet__c timesheet : newTimesheets.values()){
+            if(timesheet.Employee__c != oldTimesheets.get(timesheet.Id).Employee__c){
+                changedIds.add(timesheet.Id);
+            }
+        }
+        if(changedIds.isEmpty()){
+            return;
+        }
+        List<Timesheet_Line_Item__c> items = [SELECT Id, Employee__c, Timesheet__c
+                                              FROM Timesheet_Line_Item__c
+                                              WHERE Timesheet__c IN :changedIds];
+        for(Timesheet_Line_Item__c item : items){
+            item.Employee__c = newTimesheets.get(item.Timesheet__c).Employee__c;
+        }
+
+        keepBillable = true;
+        List<Database.SaveResult> results = Database.update(items, false);
+        keepBillable = false;
+        for(Integer i = 0; i < results.size(); i++){
+            if(!results[i].isSuccess()){
+                newTimesheets.get(items[i].Timesheet__c).addError(
+                    'The hours on this timesheet cannot be moved to this employee: ' + results[i].getErrors()[0].getMessage());
+            }
+        }
     }
 
     /**

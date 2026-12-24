@@ -100,6 +100,10 @@ trigger TimesheetTrigger on dbt__Timesheet__c (before insert, before update, aft
             // Approved leave in the new week becomes absence line items.
             LeaveToLineItem.forTimesheets(Trigger.new);
         }
+        if (Trigger.isUpdate) {
+            // The line items keep their own copy of the employee.
+            TimesheetLineItemTriggerHandler.syncEmployee(Trigger.newMap, Trigger.oldMap);
+        }
 
         Set<Id> empIdsToUpdate = new Set<Id>();
 
