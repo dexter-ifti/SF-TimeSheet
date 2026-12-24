@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Employee_Required</fullName>
+    <active>true</active>
+    <description>A timesheet cannot be created without an employee, and its employee cannot be cleared. Older timesheets that are already blank stay editable.</description>
+    <errorConditionFormula>AND(
+    ISBLANK(Employee__c),
+    OR(
+        ISNEW(),
+        ISCHANGED(Employee__c)
+    )
+)</errorConditionFormula>
+    <errorDisplayField>Employee__c</errorDisplayField>
+    <errorMessage>Select the employee this timesheet belongs to.</errorMessage>
+</ValidationRule>

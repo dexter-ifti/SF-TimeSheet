@@ -84,20 +84,23 @@ private class GetRangeOfTimesheetsLineItemsTest {
     }
 
     @isTest
-    static void testGetTimesheetsLineItems_employeeAssignedLater() {
+    static void testGetTimesheetsLineItems_employeeChangedLater() {
         User adminUser = createAdminUser('Admin', 'User');
         insert adminUser;
 
         assignpermissionSetForAdmin(adminUser);
         System.runAs(adminUser){
-            Employee__c employee = new Employee__c(Name = 'Late Employee', Employment_Type__c = 'Full Time');
-            insert employee;
+            Employee__c wrongEmployee = new Employee__c(Name = 'Wrong Employee', Employment_Type__c = 'Full Time');
+            Employee__c employee = new Employee__c(Name = 'Right Employee', Employment_Type__c = 'Full Time');
+            insert new List<Employee__c>{ wrongEmployee, employee };
             Project__c billable = new Project__c(Name = 'Billable Project', Active__c = true, Billable__c = 'Yes');
             Project__c internal = new Project__c(Name = 'Internal Project', Active__c = true, Billable__c = 'No');
             insert new List<Project__c>{ billable, internal };
 
             Date day = Date.today();
-            Timesheet__c timesheet = new Timesheet__c(Start_Date__c = day, End_Date__c = day.addDays(6));
+            Timesheet__c timesheet = new Timesheet__c(
+                Employee__c = wrongEmployee.Id, Start_Date__c = day, End_Date__c = day.addDays(6)
+            );
             insert timesheet;
             insert new List<Timesheet_Line_Item__c>{
                 new Timesheet_Line_Item__c(Timesheet__c = timesheet.Id, Type__c = 'Attendance', Date__c = day,
@@ -112,7 +115,9 @@ private class GetRangeOfTimesheetsLineItemsTest {
             List<AggregateResult> results = GetRangeOfTimesheetsLineItems.getTimesheetsLineItems(employee.Id, day, day);
             Test.stopTest();
 
-            System.assertEquals(2, results.size(), 'Hours logged before the employee was assigned should be found');
+            System.assertEquals(2, results.size(), 'Hours logged before the employee was corrected should be found');
+            System.assertEquals(0, GetRangeOfTimesheetsLineItems.getTimesheetsLineItems(wrongEmployee.Id, day, day).size(),
+                'The previous employee should not keep the hours');
             System.assertEquals('Yes', results[0].get('billable'), 'Billable project comes first by name');
             System.assertEquals(5, results[0].get('duration'), 'Billable hours');
             System.assertEquals('No', results[1].get('billable'), 'Internal project is not billable');

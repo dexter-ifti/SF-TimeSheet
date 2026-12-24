@@ -6,8 +6,8 @@ public with sharing class GetRangeOfTimesheetsLineItems {
     
     /**
      * @description Retrieves attendance hours per date, project and billable flag for an employee within a date range.
-     *              Matches on the timesheet's employee: the line item's own copy is only set on insert, so it stays
-     *              blank when the employee is assigned to the timesheet later.
+     *              Matches on the timesheet's employee: the line item's own copy is only set on insert, so it is
+     *              out of date when the timesheet's employee is set or changed later.
      * @param recID The ID of the employee record
      * @param startDate The start date of the range
      * @param endDate The end date of the range
