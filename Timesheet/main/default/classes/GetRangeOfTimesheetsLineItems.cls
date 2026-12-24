@@ -5,7 +5,9 @@
 public with sharing class GetRangeOfTimesheetsLineItems {
     
     /**
-     * @description Retrieves aggregated timesheet line items for a specific employee within a date range
+     * @description Retrieves attendance hours per date, project and billable flag for an employee within a date range.
+     *              Matches on the timesheet's employee: the line item's own copy is only set on insert, so it stays
+     *              blank when the employee is assigned to the timesheet later.
      * @param recID The ID of the employee record
      * @param startDate The start date of the range
      * @param endDate The end date of the range
@@ -28,21 +30,25 @@ public with sharing class GetRangeOfTimesheetsLineItems {
 
             return [
                 SELECT 
-                    Type__c,
-                    Date__c, 
+                    Date__c workDate, 
+                    Project__r.Name projectName, 
+                    Billable__c billable, 
                     SUM(Duration__c) duration 
                 FROM Timesheet_Line_Item__c 
                 WHERE 
-                    Employee__c = :recID 
+                    Timesheet__r.Employee__c = :recID 
                     AND Type__c = 'Attendance' 
                     AND Date__c >= :startDate 
                     AND Date__c <= :endDate
                 WITH SECURITY_ENFORCED
                 GROUP BY 
-                    Type__c,
-                    Date__c 
+                    Date__c, 
+                    Project__c, 
+                    Project__r.Name, 
+                    Billable__c 
                 ORDER BY 
-                    Date__c
+                    Date__c, 
+                    Project__r.Name
             ];
         } catch (Exception e) {
             throw new AuraHandledException(e.getMessage());

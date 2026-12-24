@@ -1,8 +1,19 @@
+import { getSObjectValue } from '@salesforce/apex';
 import getTimesheetRecords from '@salesforce/apex/GetTimesheet.getTimesheetRecords';
 import getTimesheetLineItemsRecords from '@salesforce/apex/GetTimesheetLineItems.getTimesheetLineItemsRecords';
 import imageLogo from '@salesforce/resourceUrl/dbtLogo';
 import JS_PDF from '@salesforce/resourceUrl/jsPDF';
 import jsPDFAutoTable from '@salesforce/resourceUrl/jsPdfAutotable';
+import ABSENCE_HOURS from '@salesforce/schema/Timesheet__c.Absence_Hours__c';
+import BILLABLE_HOURS from '@salesforce/schema/Timesheet__c.Billable_Hours__c';
+import EMPLOYEE_NAME from '@salesforce/schema/Timesheet__c.Employee__r.Name';
+import MANAGER_EMAIL from '@salesforce/schema/Timesheet__c.Employee__r.Client_Manager_email__c';
+import MANAGER_NAME from '@salesforce/schema/Timesheet__c.Employee__r.Client_Manager__r.Name';
+import END_DATE from '@salesforce/schema/Timesheet__c.End_Date__c';
+import HOLIDAY_HOURS from '@salesforce/schema/Timesheet__c.Holiday_Hours__c';
+import NON_BILLABLE_HOURS from '@salesforce/schema/Timesheet__c.Non_Billable_Hours__c';
+import START_DATE from '@salesforce/schema/Timesheet__c.Start_Date__c';
+import TOTAL_HOURS from '@salesforce/schema/Timesheet__c.Total_Hours__c';
 import LightningAlert from 'lightning/alert';
 import { loadScript } from 'lightning/platformResourceLoader';
 import { LightningElement, api, track } from 'lwc';
@@ -152,12 +163,19 @@ export default class PdfGenerator extends LightningElement {
         return String(sfDate).split('T')[0].split(' ')[0];
     }
 
+    /**
+     * Reads a timesheet field through its schema import, so it works with and without the package namespace.
+     */
+    fieldValue(field) {
+        return this.Timesheet ? getSObjectValue(this.Timesheet, field) : undefined;
+    }
+
     get startDate() {
-        return this.Timesheet?.dbt__Start_Date__c ?? this.Timesheet?.Start_Date__c;
+        return this.fieldValue(START_DATE);
     }
 
     get endDate() {
-        return this.Timesheet?.dbt__End_Date__c ?? this.Timesheet?.End_Date__c;
+        return this.fieldValue(END_DATE);
     }
 
     /**
@@ -173,7 +191,7 @@ export default class PdfGenerator extends LightningElement {
 
         const hoursByDate = new Map();
         for (const item of lineItems) {
-            const date = this.extractYMDFromSFDate(item.dbt__Date__c ?? item.Date__c);
+            const date = this.extractYMDFromSFDate(item.workDate);
             if (date >= startDate && date <= endDate) {
                 hoursByDate.set(date, String(item.duration ?? 0));
             }
@@ -187,7 +205,7 @@ export default class PdfGenerator extends LightningElement {
         while (dateCursor <= lastDate) {
             const date = this.formatYMD(dateCursor);
             this.TimesheetLineItems.push({
-                dbt__Date__c: date,
+                workDate: date,
                 duration: hoursByDate.get(date) ?? '0',
                 Day: this.weekdays[dateCursor.getDay()]
             });
@@ -206,22 +224,33 @@ export default class PdfGenerator extends LightningElement {
             format: 'a4'
         });
 
-        this.addHeader(doc);
-        this.addTable(doc);
+        this.addTable(doc, this.addHeader(doc));
 
-        doc.save(`${this.Timesheet?.dbt__Employee__r?.Name || "Unknown Contractor"}_Timesheet_${this.endDate || 'generated'}.pdf`);
+        doc.save(`${this.fieldValue(EMPLOYEE_NAME) || "Unknown Contractor"}_Timesheet_${this.endDate || 'generated'}.pdf`);
     }
 
     /**
-     * @description Adds header to PDF
+     * @description Adds header to PDF and returns the position where the table starts
      */
     addHeader(doc) {
-        const contractorName = this.Timesheet?.dbt__Employee__r?.Name || "Unknown Contractor";
-        const clientManagerName = this.Timesheet?.dbt__Employee__r?.dbt__Client_Manager__r?.Name || "Unknown Manager";
-        const clientManagerEmail = this.Timesheet?.dbt__Employee__r?.dbt__Client_Manager_email__c || "No Email Provided";
+        const contractorName = this.fieldValue(EMPLOYEE_NAME) || "Unknown Contractor";
+        const clientManagerName = this.fieldValue(MANAGER_NAME) || "Unknown Manager";
+        const clientManagerEmail = this.fieldValue(MANAGER_EMAIL) || "No Email Provided";
         const fortnightEnding = this.endDate || "Unknown Date";
-        const billableHours = this.Timesheet?.dbt__Billable_Hours__c || "0";
-        const totalHours = this.Timesheet?.dbt__Total_Hours__c || "0";
+        const leaveHours = (this.fieldValue(ABSENCE_HOURS) || 0) + (this.fieldValue(HOLIDAY_HOURS) || 0);
+        const lines = [
+            "Name: " + contractorName,
+            "Period Ending: " + fortnightEnding,
+            "Name of Manager: " + clientManagerName,
+            "Manager Email: " + clientManagerEmail,
+            "Billable Hours: " + (this.fieldValue(BILLABLE_HOURS) || 0),
+            "Non-Billable Hours: " + (this.fieldValue(NON_BILLABLE_HOURS) || 0)
+        ];
+        // The table lists worked hours only, so name the leave that is part of the total.
+        if (leaveHours) {
+            lines.push("Leave/Holiday Hours: " + leaveHours);
+        }
+        lines.push("Total Hours: " + (this.fieldValue(TOTAL_HOURS) || 0));
 
         const pic = new Image();
         pic.src = imageLogo;
@@ -236,27 +265,23 @@ export default class PdfGenerator extends LightningElement {
         doc.line(15, 34, 195, 34);
         doc.line(15, 35, 195, 35);
         
-        doc.text("Name: " + contractorName, 15, this.tableRowStart);
         doc.addImage(pic, 165, 2, 30, 30);
-        doc.text("Period Ending: " + fortnightEnding, 15, this.tableRowStart + 10);
-        doc.text("Name of Manager: " + clientManagerName, 15, this.tableRowStart + 20);
-        doc.text("Manager Email: " + clientManagerEmail, 15, this.tableRowStart + 30);
-        doc.text("Billable Hours: " + billableHours, 15, this.tableRowStart + 40);
-        doc.text("Total Hours: " + totalHours, 15, this.tableRowStart + 50);
+        lines.forEach((line, index) => doc.text(line, 15, this.tableRowStart + index * 10));
+        return this.tableRowStart + lines.length * 10;
     }
 
     /**
      * @description Adds table to PDF
      */
-    addTable(doc) {
+    addTable(doc, startY) {
         const columns = [
             { header: 'Day', dataKey: 'Day' },
-            { header: 'Date', dataKey: 'dbt__Date__c' },
+            { header: 'Date', dataKey: 'workDate' },
             { header: 'Hours_Worked', dataKey: 'duration' }
         ];
 
         doc.autoTable({
-            startY: this.tableRowStart + 60,
+            startY,
             columns: columns,
             body: this.TimesheetLineItems,
             theme: 'grid',

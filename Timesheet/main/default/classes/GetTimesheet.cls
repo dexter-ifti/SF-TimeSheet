@@ -27,6 +27,8 @@ public with sharing class GetTimesheet {
                     Employee__r.Client_Manager_email__c,
                     Billable_Hours__c,
                     Non_Billable_Hours__c,
+                    Absence_Hours__c,
+                    Holiday_Hours__c,
                     Total_Hours__c,
                     (
                         SELECT 

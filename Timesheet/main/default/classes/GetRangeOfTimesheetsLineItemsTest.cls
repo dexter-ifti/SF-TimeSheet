@@ -78,6 +78,45 @@ private class GetRangeOfTimesheetsLineItemsTest {
 
             System.assertNotEquals(null, results, 'Results should not be null');
             System.assertEquals(3, results.size(), 'Should return 3 grouped attendance entries');
+            System.assertEquals(startDate, results[0].get('workDate'), 'First row should be the first date');
+            System.assertEquals(project.Name, results[0].get('projectName'), 'Row should name the project worked on');
+        }
+    }
+
+    @isTest
+    static void testGetTimesheetsLineItems_employeeAssignedLater() {
+        User adminUser = createAdminUser('Admin', 'User');
+        insert adminUser;
+
+        assignpermissionSetForAdmin(adminUser);
+        System.runAs(adminUser){
+            Employee__c employee = new Employee__c(Name = 'Late Employee', Employment_Type__c = 'Full Time');
+            insert employee;
+            Project__c billable = new Project__c(Name = 'Billable Project', Active__c = true, Billable__c = 'Yes');
+            Project__c internal = new Project__c(Name = 'Internal Project', Active__c = true, Billable__c = 'No');
+            insert new List<Project__c>{ billable, internal };
+
+            Date day = Date.today();
+            Timesheet__c timesheet = new Timesheet__c(Start_Date__c = day, End_Date__c = day.addDays(6));
+            insert timesheet;
+            insert new List<Timesheet_Line_Item__c>{
+                new Timesheet_Line_Item__c(Timesheet__c = timesheet.Id, Type__c = 'Attendance', Date__c = day,
+                    Duration__c = 5, Project__c = billable.Id, Activity__c = 'Testing'),
+                new Timesheet_Line_Item__c(Timesheet__c = timesheet.Id, Type__c = 'Attendance', Date__c = day,
+                    Duration__c = 3, Project__c = internal.Id, Activity__c = 'Testing')
+            };
+            timesheet.Employee__c = employee.Id;
+            update timesheet;
+
+            Test.startTest();
+            List<AggregateResult> results = GetRangeOfTimesheetsLineItems.getTimesheetsLineItems(employee.Id, day, day);
+            Test.stopTest();
+
+            System.assertEquals(2, results.size(), 'Hours logged before the employee was assigned should be found');
+            System.assertEquals('Yes', results[0].get('billable'), 'Billable project comes first by name');
+            System.assertEquals(5, results[0].get('duration'), 'Billable hours');
+            System.assertEquals('No', results[1].get('billable'), 'Internal project is not billable');
+            System.assertEquals(3, results[1].get('duration'), 'Non-billable hours');
         }
     }
 

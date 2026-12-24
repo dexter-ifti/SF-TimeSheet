@@ -77,11 +77,9 @@ private class GetTimesheetLineItemsTest {
             System.assertNotEquals(null, results, 'Results should not be null');
             System.assertEquals(3, results.size(), 'Should return 3 grouped dates');
 
-            // for (AggregateResult ar : results) {
-            //     Date lineDate = (Date) ar.get('Date__c');
-            //     Decimal duration = (Decimal) ar.get('duration');
-            //     System.assert(duration == 8, 'Each date should have 8 hours total');
-            // }
+            // The PDF reads these aliases, which are the same with and without the package namespace.
+            System.assertEquals(startDate, results[0].get('workDate'), 'First row should be the first date');
+            System.assertEquals(8, results[0].get('duration'), 'Each date should have 8 hours total');
         }
     }
 

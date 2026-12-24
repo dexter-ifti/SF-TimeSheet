@@ -20,7 +20,7 @@ public with sharing class GetTimesheetLineItems {
 
             return [
                 SELECT 
-                    Date__c, 
+                    Date__c workDate, 
                     SUM(Duration__c) duration 
                 FROM Timesheet_Line_Item__c
                 WHERE 

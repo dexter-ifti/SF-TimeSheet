@@ -23,13 +23,13 @@ public with sharing class ProjectTimesheetExportController {
             }
 
             List<AggregateResult> attendance = [
-                SELECT Date__c workDate, Employee__r.Name employeeName, SUM(Duration__c) hours
+                SELECT Date__c workDate, Timesheet__r.Employee__r.Name employeeName, SUM(Duration__c) hours
                 FROM Timesheet_Line_Item__c
                 WHERE Project__c = :projectId AND Type__c = 'Attendance'
                     AND Date__c >= :startDate AND Date__c <= :endDate
                 WITH USER_MODE
-                GROUP BY Date__c, Employee__c, Employee__r.Name
-                ORDER BY Date__c, Employee__r.Name, Employee__c
+                GROUP BY Date__c, Timesheet__r.Employee__c, Timesheet__r.Employee__r.Name
+                ORDER BY Date__c, Timesheet__r.Employee__r.Name, Timesheet__r.Employee__c
                 LIMIT :AGGREGATE_QUERY_LIMIT
             ];
             if (attendance.size() == AGGREGATE_QUERY_LIMIT) {

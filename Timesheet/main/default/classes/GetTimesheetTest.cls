@@ -79,6 +79,8 @@ private class GetTimesheetTest {
             System.assertNotEquals(null, result, 'Timesheet should be returned');
             System.assertEquals(timesheet.Id, result.Id, 'Returned timesheet should match inserted one');
             System.assert(result.Timesheets__r.size() == 3, 'Should return 3 timesheet line items');
+            System.assertEquals(24, result.Non_Billable_Hours__c, 'Project is not billable');
+            System.assertEquals(0, result.Absence_Hours__c + result.Holiday_Hours__c, 'No leave on this timesheet');
         }
     }
 

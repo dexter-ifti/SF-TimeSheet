@@ -1,8 +1,11 @@
+import { getSObjectValue } from '@salesforce/apex';
 import getEmployee from '@salesforce/apex/GetEmployeeDetails.getEmployee';
 import getTimesheetsLineItems from '@salesforce/apex/GetRangeOfTimesheetsLineItems.getTimesheetsLineItems';
 import imageLogo from '@salesforce/resourceUrl/dbtLogo';
 import JS_PDF from '@salesforce/resourceUrl/jsPDF';
 import jsPDFAutoTable from '@salesforce/resourceUrl/jsPdfAutotable';
+import MANAGER_EMAIL from '@salesforce/schema/Employee__c.Client_Manager_email__c';
+import MANAGER_NAME from '@salesforce/schema/Employee__c.Client_Manager__r.Name';
 import LightningAlert from 'lightning/alert';
 import { loadScript } from 'lightning/platformResourceLoader';
 import { LightningElement, api, track } from 'lwc';
@@ -19,8 +22,9 @@ export default class CreateEmployeeTimesheet extends LightningElement {
     ed;
     startDate = "No Start Date";
     endDate = "No End Date";
-    Client = "";
+    projectNames = "";
     totalDuration = 0;
+    billableHours = 0;
     totalDays = 0;
 
     tableRowStart=45;
@@ -117,6 +121,7 @@ export default class CreateEmployeeTimesheet extends LightningElement {
             this.isGeneratingPDF = true;
 
             this.totalDuration = 0;
+            this.billableHours = 0;
             this.totalDays = 0;
 
             // Parallel data fetching
@@ -188,11 +193,7 @@ export default class CreateEmployeeTimesheet extends LightningElement {
      */
     async fetchEmployeeData() {
         try {
-            const employee = await getEmployee({ recID: this.recordId });
-            this.Client = employee.dbt__Project_Employees__r
-                ?.map(el => el.dbt__Project_Name__c)
-                .join(', ') || '';
-            return employee;
+            return await getEmployee({ recID: this.recordId });
         } catch (error) {
             console.error('Error fetching employee:', error);
             throw error;
@@ -225,7 +226,7 @@ export default class CreateEmployeeTimesheet extends LightningElement {
 
     /**
      * @description Processes timesheet line items
-     * (Rewritten to use local-midnight Date creation and normalized matching to avoid timezone shifts)
+     * (Uses local-midnight Date creation to avoid timezone shifts)
      */
     processLineItems(lineItems) {
         const startDateLocal = this.parseDateAsLocal(this.startDate);
@@ -235,38 +236,45 @@ export default class CreateEmployeeTimesheet extends LightningElement {
             return;
         }
 
+        // One date can have several rows: one per project and billable flag
+        const hoursByDate = new Map();
+        const projects = new Set();
+        for (const item of lineItems || []) {
+            const date = this.extractYMDFromSFDate(item.workDate);
+            const hours = Number(item.duration) || 0;
+            hoursByDate.set(date, (hoursByDate.get(date) || 0) + hours);
+            this.totalDuration += hours;
+            if (item.billable === 'Yes') {
+                this.billableHours += hours;
+            }
+            if (item.projectName) {
+                projects.add(item.projectName);
+            }
+        }
+        this.projectNames = [...projects].join(', ');
+
         const tempLineItems = [];
         const dateCursor = new Date(startDateLocal); // local midnight
 
         while (dateCursor <= endDateLocal) {
-            const yyyyMmDd = this.formatYMD(dateCursor);
+            const date = this.formatYMD(dateCursor);
             tempLineItems.push({
-                dbt__Date__c: yyyyMmDd,
-                duration: "0",
+                workDate: date,
+                duration: this.formatHours(hoursByDate.get(date) || 0),
                 Day: this.weekdays[dateCursor.getDay()]
             });
-            
             dateCursor.setDate(dateCursor.getDate() + 1);
             this.totalDays++;
         }
 
-        // Normalize incoming items to YYYY-MM-DD before matching
-        const normalizedItems = (lineItems || []).map(item => ({
-            ymd: this.extractYMDFromSFDate(item.dbt__Date__c),
-            duration: item.duration != null ? String(item.duration) : "0"
-        }));
-
-        tempLineItems.forEach(row => {
-            const match = normalizedItems.find(it => it.ymd === row.dbt__Date__c);
-            if (match) {
-                row.duration = match.duration;
-            }
-        });
-
-        // Sum totalDuration from original lineItems (safe parse)
-        this.totalDuration = (lineItems || []).reduce((acc, it) => acc + (parseFloat(it.duration) || 0), 0);
-
         this.TimesheetLineItems = tempLineItems;
+    }
+
+    /**
+     * Hours have two decimals; rounding hides floating point noise such as 0.1 + 0.2.
+     */
+    formatHours(hours) {
+        return String(Math.round(hours * 100) / 100);
     }
 
     /**
@@ -275,8 +283,8 @@ export default class CreateEmployeeTimesheet extends LightningElement {
     addTotalRow() {
         this.TimesheetLineItems.push({
             Day: "Total",
-            dbt__Date__c: this.totalDays.toString(),
-            duration: this.totalDuration.toString()
+            workDate: this.totalDays.toString(),
+            duration: this.formatHours(this.totalDuration)
         });
     }
 
@@ -327,17 +335,16 @@ export default class CreateEmployeeTimesheet extends LightningElement {
      * @description Adds content to PDF
      */
     addPDFContent(doc) {
-        this.addHeader(doc);
-        this.addTable(doc);
+        this.addTable(doc, this.addHeader(doc));
     }
 
     /**
-     * @description Adds header to PDF
+     * @description Adds header to PDF and returns the position where the table starts
      */
     addHeader(doc) {
         const contractorName = this.Employee?.Name || "Unknown Contractor";
-        const clientmanagerName = this.Employee?.dbt__Client_Manager__r?.Name || "Unknown Manager";
-        const clientmanagerEmail = this.Employee?.dbt__Client_Manager_email__c || "No Email Provided";
+        const clientmanagerName = getSObjectValue(this.Employee, MANAGER_NAME) || "Unknown Manager";
+        const clientmanagerEmail = getSObjectValue(this.Employee, MANAGER_EMAIL) || "No Email Provided";
 
         const pic = new Image();
         pic.src = imageLogo;
@@ -352,27 +359,37 @@ export default class CreateEmployeeTimesheet extends LightningElement {
         doc.line(15, 34, 195, 34);
         doc.line(15, 35, 195, 35);
 
-        doc.text("Name of Contractor: " + contractorName, 15, this.tableRowStart);
         doc.addImage(pic, 165, 2, 30, 30);
-        doc.text("Client: " + this.Client, 15, this.tableRowStart + 10);
-        doc.text("Name of Manager: " + clientmanagerName, 15, this.tableRowStart + 20);
-        doc.text("Period Ending: " + this.endDate, 15, this.tableRowStart + 30);
-        doc.text("Please email Completed & Signed to: " + clientmanagerEmail, 15, this.tableRowStart + 40);
+        let y = this.tableRowStart;
+        [
+            "Name of Contractor: " + contractorName,
+            "Project: " + this.projectNames,
+            "Name of Manager: " + clientmanagerName,
+            "Period Ending: " + this.endDate,
+            "Please email Completed & Signed to: " + clientmanagerEmail,
+            "Billable Hours: " + this.formatHours(this.billableHours),
+            "Non-Billable Hours: " + this.formatHours(this.totalDuration - this.billableHours)
+        ].forEach(line => {
+            const wrapped = doc.splitTextToSize(line, 180); // a long project list needs several lines
+            doc.text(wrapped, 15, y);
+            y += 8 + (wrapped.length - 1) * 5; // 8 mm keeps a three-week report on one page
+        });
+        return y;
     }
 
     /**
      * @description Adds table to PDF
      */
-    addTable(doc) {
+    addTable(doc, startY) {
         const footer = [this.TimesheetLineItems.pop()];
         const columns = [
             { header: "Day", dataKey: "Day" },
-            { header: "Date", dataKey: "dbt__Date__c" },
+            { header: "Date", dataKey: "workDate" },
             { header: "Hours_Worked", dataKey: "duration" }
         ];
         const rows = this.TimesheetLineItems.map(row => ({
             Day: row.Day,
-            dbt__Date__c: row.dbt__Date__c,
+            workDate: row.workDate,
             duration: row.duration,
         }));
 
@@ -381,7 +398,8 @@ export default class CreateEmployeeTimesheet extends LightningElement {
             columns: columns,
             body: rows,
             foot: footer,
-            startY: this.tableRowStart + 50,
+            showFoot: 'lastPage',
+            startY,
             // alternateRowStyles: { fillColor: [245, 245, 245] },
             headStyles: {
                 fillColor: [0, 56, 101],
