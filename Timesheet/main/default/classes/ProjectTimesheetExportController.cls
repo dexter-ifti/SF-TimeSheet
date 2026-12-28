@@ -22,6 +22,8 @@ public with sharing class ProjectTimesheetExportController {
                 throw new AuraHandledException('You do not have access to this project.');
             }
 
+            TimesheetDownloadGuard.assertRangeDownloadable(projectId, startDate, endDate);
+
             List<AggregateResult> attendance = [
                 SELECT Date__c workDate, Timesheet__r.Employee__r.Name employeeName, SUM(Duration__c) hours
                 FROM Timesheet_Line_Item__c

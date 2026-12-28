@@ -23,6 +23,18 @@ jest.mock(
     }),
     { virtual: true }
 );
+// The default stub drops the toast's message.
+jest.mock(
+    'lightning/platformShowToastEvent',
+    () => ({
+        ShowToastEvent: class extends CustomEvent {
+            constructor(detail) {
+                super('lightning__showtoast', { detail, bubbles: true, composed: true });
+            }
+        }
+    }),
+    { virtual: true }
+);
 jest.mock('lightning/platformResourceLoader', () => ({ loadScript: () => Promise.resolve() }), { virtual: true });
 
 const flush = async () => {
@@ -113,5 +125,15 @@ describe('c-create-pdf', () => {
         ]);
         expect(text).toContain('Name: Unknown Contractor');
         expect(text).toContain('Total Hours: 8');
+    });
+
+    it('shows why a refused timesheet cannot be downloaded', async () => {
+        const message = 'This timesheet can be downloaded only after it is submitted or approved.';
+        const onToast = jest.fn();
+        document.body.addEventListener('lightning__showtoast', onToast, { once: true });
+        const { doc } = await generate(Promise.reject({ body: { message } }), []);
+
+        expect(onToast.mock.calls[0][0].detail).toMatchObject({ message, variant: 'error' });
+        expect(doc.save).not.toHaveBeenCalled();
     });
 });

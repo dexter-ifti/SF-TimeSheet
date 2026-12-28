@@ -69,6 +69,7 @@ private class GetRangeOfTimesheetsLineItemsTest {
                 ));
             }
             insert items;
+            update new Timesheet__c(Id = timesheet.Id, Status__c = 'Submitted');
 
             Test.startTest();
             List<AggregateResult> results = GetRangeOfTimesheetsLineItems.getTimesheetsLineItems(
@@ -110,6 +111,7 @@ private class GetRangeOfTimesheetsLineItemsTest {
             };
             timesheet.Employee__c = employee.Id;
             update timesheet;
+            update new Timesheet__c(Id = timesheet.Id, Status__c = 'Submitted');
 
             Test.startTest();
             List<AggregateResult> results = GetRangeOfTimesheetsLineItems.getTimesheetsLineItems(employee.Id, day, day);

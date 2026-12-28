@@ -12,7 +12,7 @@ public with sharing class GetRangeOfTimesheetsLineItems {
      * @param startDate The start date of the range
      * @param endDate The end date of the range
      * @return List<AggregateResult> Aggregated timesheet line items data
-     * @throws AuraHandledException if insufficient permissions or other errors occur
+     * @throws AuraHandledException if a timesheet in the range is not submitted or approved, insufficient permissions or other errors occur
      */
     @AuraEnabled
     public static List<AggregateResult> getTimesheetsLineItems(Id recID, Date startDate, Date endDate) {
@@ -27,6 +27,8 @@ public with sharing class GetRangeOfTimesheetsLineItems {
             if (startDate > endDate) {
                 throw new AuraHandledException('Start date cannot be after end date');
             }
+
+            TimesheetDownloadGuard.assertRangeDownloadable(recID, startDate, endDate);
 
             return [
                 SELECT 
@@ -50,6 +52,8 @@ public with sharing class GetRangeOfTimesheetsLineItems {
                     Date__c, 
                     Project__r.Name
             ];
+        } catch (AuraHandledException e) {
+            throw e;
         } catch (Exception e) {
             throw new AuraHandledException(e.getMessage());
         }

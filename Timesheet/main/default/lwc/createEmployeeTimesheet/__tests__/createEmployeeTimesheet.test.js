@@ -23,6 +23,18 @@ jest.mock(
     }),
     { virtual: true }
 );
+// The default stub drops the toast's message.
+jest.mock(
+    'lightning/platformShowToastEvent',
+    () => ({
+        ShowToastEvent: class extends CustomEvent {
+            constructor(detail) {
+                super('lightning__showtoast', { detail, bubbles: true, composed: true });
+            }
+        }
+    }),
+    { virtual: true }
+);
 jest.mock('lightning/platformResourceLoader', () => ({ loadScript: () => Promise.resolve() }), { virtual: true });
 
 const flush = async () => {
@@ -89,5 +101,17 @@ describe('c-create-employee-timesheet', () => {
             ['Saturday', '2026-12-26', '0']
         ]);
         expect(table.foot).toEqual([{ Day: 'Total', workDate: '3', duration: '8.3' }]);
+    });
+
+    it('shows why a refused period cannot be downloaded', async () => {
+        const message = 'Not submitted yet: Amy (2026-12-21 to 2026-12-27).';
+        const toasts = [];
+        const onToast = event => toasts.push(event.detail);
+        document.body.addEventListener('lightning__showtoast', onToast);
+        const { doc } = await generate('', Promise.reject({ body: { message } }));
+        document.body.removeEventListener('lightning__showtoast', onToast);
+
+        expect(toasts).toContainEqual(expect.objectContaining({ message, variant: 'error' }));
+        expect(doc.save).not.toHaveBeenCalled();
     });
 });

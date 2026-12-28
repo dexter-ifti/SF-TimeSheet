@@ -33,6 +33,10 @@ private class ProjectTimesheetExportControllerTest {
             project.Billable__c = 'No';
             update project;
             insert attendance(amyTimesheet.Id, project.Id, lastDay, 4, 'Testing');
+            update new List<Timesheet__c>{
+                new Timesheet__c(Id = amyTimesheet.Id, Status__c = 'Submitted'),
+                new Timesheet__c(Id = samTimesheet.Id, Status__c = 'Approved')
+            };
 
             Test.startTest();
             Map<String, Object> result = ProjectTimesheetExportController.getProjectTimesheet(project.Id, firstDay, lastDay);

@@ -78,7 +78,7 @@ export default class PdfGenerator extends LightningElement {
             await this.generateData();
         } catch (error) {
             console.error('Error generating PDF:', error);
-            this.showToast('Error', 'Failed to generate PDF', 'error');
+            this.showToast('Error', error?.body?.message || 'Failed to generate PDF', 'error');
         } finally {
             this.isGeneratingPDF = false;
         }

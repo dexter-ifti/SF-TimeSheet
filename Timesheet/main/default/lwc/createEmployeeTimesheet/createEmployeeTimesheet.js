@@ -148,7 +148,7 @@ export default class CreateEmployeeTimesheet extends LightningElement {
         } catch (error) {
             console.error('Error processing timesheet:', error);
             if (error.message !== 'No timesheet items found') {
-                this.showToast('Error', 'Error generating timesheet', 'error');
+                this.showToast('Error', error?.body?.message || 'Error generating timesheet', 'error');
             }
         } finally {
             this.isGeneratingPDF = false;

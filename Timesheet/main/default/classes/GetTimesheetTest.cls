@@ -71,6 +71,7 @@ private class GetTimesheetTest {
             }
 
             insert lineItems;
+            update new Timesheet__c(Id = timesheet.Id, Status__c = 'Submitted');
 
             Test.startTest();
             Timesheet__c result = GetTimesheet.getTimesheetRecords(timesheet.Id);

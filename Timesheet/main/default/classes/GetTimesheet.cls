@@ -5,10 +5,10 @@
 public with sharing class GetTimesheet {
     
     /**
-     * @description Retrieves a timesheet record with related information including employee details and timesheet entries
+     * @description Retrieves a submitted or approved timesheet with employee details and timesheet entries for its PDF
      * @param recID The ID of the timesheet record to fetch
      * @return Timesheet__c Timesheet record with related data
-     * @throws AuraHandledException if insufficient permissions or other errors occur
+     * @throws AuraHandledException if the timesheet is not submitted or approved, insufficient permissions or other errors occur
      */
     @AuraEnabled
     public static Timesheet__c getTimesheetRecords(Id recID) {
@@ -18,8 +18,9 @@ public with sharing class GetTimesheet {
                 throw new AuraHandledException('Timesheet ID cannot be null');
             }
 
-            return [
+            Timesheet__c timesheet = [
                 SELECT 
+                    Status__c,
                     Employee__r.Name,
                     Start_Date__c,
                     End_Date__c,
@@ -41,6 +42,10 @@ public with sharing class GetTimesheet {
                 WHERE Id = :recID
                 WITH SECURITY_ENFORCED
             ];
+            TimesheetDownloadGuard.assertDownloadable(timesheet.Status__c);
+            return timesheet;
+        } catch (AuraHandledException e) {
+            throw e;
         } catch (Exception e) {
             throw new AuraHandledException(e.getMessage());
         }
