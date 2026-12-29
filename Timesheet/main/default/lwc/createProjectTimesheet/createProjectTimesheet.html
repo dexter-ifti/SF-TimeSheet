@@ -13,14 +13,81 @@
                     </div>
                 </div>
                 <div class="slds-m-top_medium slds-align_absolute-center">
-                    <lightning-button label="Download PDF" variant="brand" onclick={handleDownload} disabled={isGenerating}>
+                    <lightning-button class="preview slds-m-right_small" label="Preview" onclick={handlePreview} disabled={isGenerating}>
+                    </lightning-button>
+                    <lightning-button class="download" label="Download PDF" variant="brand" onclick={handleDownload} disabled={isGenerating}>
                     </lightning-button>
                 </div>
                 <a class="pdf-download" hidden>Download project timesheet PDF</a>
+                <a class="pdf-preview" target="_blank" hidden>Preview project timesheet PDF</a>
+                <template lwc:if={previewUrl}>
+                    <p class="slds-m-top_small slds-text-align_center">
+                        Preview did not open? <a class="preview-link" href={previewUrl} target="_blank">Open it in a new tab</a>
+                    </p>
+                </template>
                 <template lwc:if={downloadUrl}>
                     <p class="slds-m-top_small slds-text-align_center">
                         <a href={downloadUrl} download={downloadFileName}>Download the generated PDF</a>
                     </p>
+                </template>
+                <template lwc:if={hasPending}>
+                    <section class="slds-m-top_medium">
+                        <h3 class="slds-text-heading_small">Not approved for {period}</h3>
+                        <p class="slds-m-bottom_x-small">
+                            The PDF can be downloaded once these timesheets are approved. If managers cannot approve them, ask
+                            your admin to check the Timesheet approval process.
+                        </p>
+                        <table class="slds-table slds-table_cell-buffer slds-table_bordered slds-max-medium-table_stacked-horizontal pending">
+                            <thead>
+                                <tr class="slds-line-height_reset">
+                                    <th scope="col">Employee</th>
+                                    <th scope="col">Timesheet</th>
+                                    <th scope="col">Hours</th>
+                                    <th scope="col">Waiting for</th>
+                                    <th scope="col">Contact</th>
+                                    <th scope="col">Email</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template for:each={pending} for:item="row">
+                                    <tr key={row.id}>
+                                        <td data-label="Employee">{row.employeeName}</td>
+                                        <td data-label="Timesheet">{row.timesheet}</td>
+                                        <td data-label="Hours">{row.hours}</td>
+                                        <td data-label="Waiting for">{row.reason}</td>
+                                        <td data-label="Contact">{row.contactName}</td>
+                                        <td data-label="Email"><template lwc:if={row.mailto}><a href={row.mailto}>{row.contactEmail}</a></template><template lwc:else>No email</template></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </section>
+                </template>
+                <template lwc:if={hasUnlogged}>
+                    <section class="slds-m-top_medium">
+                        <h3 class="slds-text-heading_small">Assigned, but no hours on this project for {period}</h3>
+                        <p class="slds-m-bottom_x-small">
+                            These employees have not submitted, or have no timesheet. This does not block the download.
+                        </p>
+                        <table class="slds-table slds-table_cell-buffer slds-table_bordered slds-max-medium-table_stacked-horizontal unlogged">
+                            <thead>
+                                <tr class="slds-line-height_reset">
+                                    <th scope="col">Employee</th>
+                                    <th scope="col">Open timesheet</th>
+                                    <th scope="col">Email</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template for:each={unlogged} for:item="row">
+                                    <tr key={row.id}>
+                                        <td data-label="Employee">{row.employeeName}</td>
+                                        <td data-label="Open timesheet">{row.timesheet}</td>
+                                        <td data-label="Email"><template lwc:if={row.mailto}><a href={row.mailto}>{row.contactEmail}</a></template><template lwc:else>No email</template></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </section>
                 </template>
                 <template lwc:if={isGenerating}>
                     <lightning-spinner alternative-text="Generating project timesheet PDF" size="small"></lightning-spinner>

@@ -1,5 +1,6 @@
 /**
- * @description Allows timesheet PDFs only for hours that are submitted or approved.
+ * @description Allows individual and employee timesheet PDFs only for hours that are submitted or approved.
+ *              The project PDF is stricter, see ProjectTimesheetExportController.
  */
 public with sharing class TimesheetDownloadGuard {
     private static final Set<String> DOWNLOADABLE = new Set<String>{ 'Submitted', 'Approved' };
@@ -16,14 +17,14 @@ public with sharing class TimesheetDownloadGuard {
 
     /**
      * @description Refuses a date range when any attendance in it is on a timesheet that is not submitted or approved.
-     * @param recordId The employee or project the PDF is for
+     * @param employeeId The employee the PDF is for
      */
-    public static void assertRangeDownloadable(Id recordId, Date startDate, Date endDate) {
+    public static void assertRangeDownloadable(Id employeeId, Date startDate, Date endDate) {
         List<AggregateResult> open = [
             SELECT Timesheet__r.Employee__r.Name employeeName, Timesheet__r.Start_Date__c startDate,
                 Timesheet__r.End_Date__c endDate
             FROM Timesheet_Line_Item__c
-            WHERE (Timesheet__r.Employee__c = :recordId OR Project__c = :recordId)
+            WHERE Timesheet__r.Employee__c = :employeeId
                 AND Type__c = 'Attendance'
                 AND Date__c >= :startDate AND Date__c <= :endDate
                 AND (Timesheet__r.Status__c = NULL OR Timesheet__r.Status__c NOT IN :DOWNLOADABLE)

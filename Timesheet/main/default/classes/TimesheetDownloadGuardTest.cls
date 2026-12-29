@@ -29,26 +29,20 @@ private class TimesheetDownloadGuardTest {
         System.runAs(createAdmin()) {
             List<Timesheet__c> timesheets = createTimesheets(2);
             Id employeeId = timesheets[0].Employee__c;
-            Id projectId = [SELECT Id FROM Project__c WHERE Name = 'Guard Project'].Id;
             Date lastDay = DAY.addDays(13);
 
             update new Timesheet__c(Id = timesheets[0].Id, Status__c = 'Approved');
             for (String status : new List<String>{ 'New', null }) {
                 update new Timesheet__c(Id = timesheets[1].Id, Status__c = status);
-                for (String message : new List<String>{
-                    employeeError(employeeId, DAY, lastDay), projectError(projectId, DAY, lastDay)
-                }) {
-                    Assert.isNotNull(message, 'Status ' + status + ' should block the download');
-                    Assert.isTrue(message.contains('Amy (2026-12-28 to 2027-01-03)'), message);
-                    Assert.isFalse(message.contains('2026-12-21'), 'The approved week is not named: ' + message);
-                }
+                String message = employeeError(employeeId, DAY, lastDay);
+                Assert.isNotNull(message, 'Status ' + status + ' should block the download');
+                Assert.isTrue(message.contains('Amy (2026-12-28 to 2027-01-03)'), message);
+                Assert.isFalse(message.contains('2026-12-21'), 'The approved week is not named: ' + message);
             }
             Assert.isNull(employeeError(employeeId, DAY, DAY), 'A new timesheet outside the range does not block');
-            Assert.isNull(projectError(projectId, DAY, DAY), 'A new timesheet outside the range does not block');
 
             update new Timesheet__c(Id = timesheets[1].Id, Status__c = 'Submitted');
             Assert.isNull(employeeError(employeeId, DAY, lastDay), 'Submitted and approved can be downloaded');
-            Assert.isNull(projectError(projectId, DAY, lastDay), 'Submitted and approved can be downloaded');
         }
     }
 
@@ -65,15 +59,6 @@ private class TimesheetDownloadGuardTest {
     private static String employeeError(Id employeeId, Date startDate, Date endDate) {
         try {
             GetRangeOfTimesheetsLineItems.getTimesheetsLineItems(employeeId, startDate, endDate);
-            return null;
-        } catch (AuraHandledException e) {
-            return e.getMessage();
-        }
-    }
-
-    private static String projectError(Id projectId, Date startDate, Date endDate) {
-        try {
-            ProjectTimesheetExportController.getProjectTimesheet(projectId, startDate, endDate);
             return null;
         } catch (AuraHandledException e) {
             return e.getMessage();

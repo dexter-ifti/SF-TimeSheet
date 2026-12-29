@@ -18,8 +18,20 @@ export default class CreateProjectTimesheet extends LightningElement {
     pdfLibrariesLoaded = false;
     downloadUrl;
     downloadFileName;
+    previewUrl;
+    period;
+    pending = [];
+    unlogged = [];
 
-    async handleDownload() {
+    handleDownload() {
+        return this.generate(false);
+    }
+
+    handlePreview() {
+        return this.generate(true);
+    }
+
+    async generate(preview) {
         if (this.isGenerating) {
             return;
         }
@@ -39,10 +51,19 @@ export default class CreateProjectTimesheet extends LightningElement {
             return;
         }
 
-        this.releaseDownloadUrl();
+        this.releaseUrls();
+        this.pending = [];
+        this.unlogged = [];
+        this.period = this.formatPeriod(startDate, endDate);
         this.isGenerating = true;
         try {
-            const timesheet = await getProjectTimesheet({ projectId: this.recordId, startDate, endDate });
+            const timesheet = await getProjectTimesheet({ projectId: this.recordId, startDate, endDate, preview });
+            this.pending = timesheet.pending.map(row => this.toPendingRow(row));
+            this.unlogged = timesheet.unlogged.map(row => this.toRow(row));
+            if (this.hasPending && !preview) {
+                this.showToast('Download not available', 'Some timesheets are not approved yet. See the list below the button.', 'warning');
+                return;
+            }
             if (!timesheet.rows.length) {
                 await LightningAlert.open({
                     label: 'Cannot generate timesheet PDF',
@@ -54,14 +75,53 @@ export default class CreateProjectTimesheet extends LightningElement {
 
             await this.loadPdfLibraries();
             const logo = await this.loadLogo();
-            this.downloadPdf(timesheet, startDate, endDate, logo);
-            this.showToast('Download started', 'Your project timesheet PDF is ready.', 'success');
+            const pdf = this.createPdf(timesheet, startDate, endDate, logo, this.hasPending);
+            if (preview) {
+                this.openPreview(pdf);
+            } else {
+                this.downloadPdf(pdf, timesheet.projectName, startDate, endDate);
+                this.showToast('Download started', 'Your project timesheet PDF is ready.', 'success');
+            }
         } catch (error) {
             const message = error?.body?.message || 'The PDF could not be generated. Try again.';
-            this.showToast('Download failed', message, 'error');
+            this.showToast(preview ? 'Preview failed' : 'Download failed', message, 'error');
         } finally {
             this.isGenerating = false;
         }
+    }
+
+    get hasPending() {
+        return this.pending.length > 0;
+    }
+
+    get hasUnlogged() {
+        return this.unlogged.length > 0;
+    }
+
+    formatPeriod(startDate, endDate) {
+        return startDate === endDate ? endDate : startDate + ' to ' + endDate;
+    }
+
+    toRow(row) {
+        return {
+            ...row,
+            employeeName: row.employeeName || 'Unknown employee',
+            timesheet: row.startDate && row.endDate ? this.formatPeriod(row.startDate, row.endDate) : 'No timesheet',
+            mailto: row.contactEmail && 'mailto:' + row.contactEmail
+        };
+    }
+
+    toPendingRow(row) {
+        let contactName = row.contactName;
+        if (!contactName) {
+            contactName = row.submitted && !row.hasManager ? 'No manager set' : 'Name not available';
+        }
+        return {
+            ...this.toRow(row),
+            timesheet: row.startDate && row.endDate ? this.formatPeriod(row.startDate, row.endDate) : 'No dates',
+            reason: row.submitted ? 'Manager has not approved' : 'Employee has not submitted, or it was sent back',
+            contactName
+        };
     }
 
     async loadPdfLibraries() {
@@ -81,12 +141,12 @@ export default class CreateProjectTimesheet extends LightningElement {
         return new Uint8Array(await response.arrayBuffer());
     }
 
-    downloadPdf({ projectName, rows, totalHours, billableHours }, startDate, endDate, logo) {
+    createPdf({ projectName, rows, totalHours, billableHours }, startDate, endDate, logo, isDraft) {
         const doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
         doc.setFontSize(12);
         const projectLines = doc.splitTextToSize('Project: ' + projectName, 180);
         const periodY = 45 + projectLines.length * 6;
-        const period = startDate === endDate ? endDate : startDate + ' to ' + endDate;
+        const period = this.formatPeriod(startDate, endDate);
         const tableY = periodY + 18;
         const title = `Timesheet_${startDate}_${endDate}`;
         doc.setProperties({ title });
@@ -140,8 +200,36 @@ export default class CreateProjectTimesheet extends LightningElement {
             }
         }
 
+        if (isDraft) {
+            this.addDraftWatermark(doc, pageCount);
+        }
+        return doc.output('blob');
+    }
+
+    addDraftWatermark(doc, pageCount) {
+        const text = 'DRAFT - NOT APPROVED';
+        doc.setFontSize(48);
+        doc.setTextColor(200, 0, 0);
+        // jsPDF rotates around the start of the text, so step back half its length along the 45 degree diagonal
+        const offset = (doc.getTextWidth(text) / 2) * Math.SQRT1_2;
+        for (let page = 1; page <= pageCount; page++) {
+            doc.setPage(page);
+            doc.setGState(new doc.GState({ opacity: 0.25 }));
+            doc.text(text, 105 - offset, 148.5 + offset, { angle: 45 });
+            doc.setGState(new doc.GState({ opacity: 1 }));
+        }
+    }
+
+    openPreview(pdf) {
+        this.previewUrl = URL.createObjectURL(pdf);
+        const link = this.template.querySelector('.pdf-preview');
+        link.href = this.previewUrl;
+        link.click();
+    }
+
+    downloadPdf(pdf, projectName, startDate, endDate) {
         const fileName = projectName.replace(/[<>:"/\\|?*]/g, '_').trim() || 'Project';
-        this.downloadUrl = URL.createObjectURL(doc.output('blob'));
+        this.downloadUrl = URL.createObjectURL(pdf);
         const link = this.template.querySelector('.pdf-download');
         link.href = this.downloadUrl;
         this.downloadFileName = fileName + '_Timesheet_' + startDate + '_' + endDate + '.pdf';
@@ -150,14 +238,13 @@ export default class CreateProjectTimesheet extends LightningElement {
     }
 
     disconnectedCallback() {
-        this.releaseDownloadUrl();
+        this.releaseUrls();
     }
 
-    releaseDownloadUrl() {
-        if (this.downloadUrl) {
-            URL.revokeObjectURL(this.downloadUrl);
-            this.downloadUrl = undefined;
-        }
+    releaseUrls() {
+        [this.downloadUrl, this.previewUrl].filter(Boolean).forEach(url => URL.revokeObjectURL(url));
+        this.downloadUrl = undefined;
+        this.previewUrl = undefined;
     }
 
     showToast(title, message, variant) {
