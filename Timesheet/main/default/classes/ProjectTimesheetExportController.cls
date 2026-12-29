@@ -30,7 +30,8 @@ public with sharing class ProjectTimesheetExportController {
             }
 
             List<AggregateResult> attendance = [
-                SELECT Date__c workDate, Timesheet__r.Employee__r.Name employeeName, SUM(Duration__c) hours
+                SELECT Date__c workDate, Timesheet__r.Employee__c employeeId, Timesheet__r.Employee__r.Name employeeName,
+                    SUM(Duration__c) hours
                 FROM Timesheet_Line_Item__c
                 WHERE Project__c = :projectId AND Type__c = 'Attendance'
                     AND Date__c >= :startDate AND Date__c <= :endDate

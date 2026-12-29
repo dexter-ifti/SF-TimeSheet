@@ -45,7 +45,7 @@ const SAM = {
 function response(overrides = {}) {
     return {
         projectName: 'Apollo',
-        rows: [{ workDate: '2026-12-14', employeeName: 'Amy', hours: 8 }],
+        rows: [{ workDate: '2026-12-14', employeeId: 'e1', employeeName: 'Amy', hours: 8 }],
         totalHours: 8,
         billableHours: 8,
         pending: [],
@@ -75,7 +75,7 @@ describe('c-create-project-timesheet', () => {
             output: jest.fn(() => 'pdf-blob'),
             GState: jest.fn()
         };
-        ['setFontSize', 'setProperties', 'autoTable', 'setPage', 'setTextColor', 'setGState', 'text'].forEach(name => {
+        ['addPage', 'setFontSize', 'setProperties', 'autoTable', 'setPage', 'setTextColor', 'setGState', 'text'].forEach(name => {
             doc[name] = jest.fn();
         });
         window.jspdf = { jsPDF: jest.fn(() => doc) };
@@ -134,6 +134,36 @@ describe('c-create-project-timesheet', () => {
         ]);
         expect(watermarks()).toBe(0);
         expect(cells('pending')).toEqual([]);
+    });
+
+    it('adds a page with a total for each employee after the combined table', async () => {
+        const row = (workDate, employeeId, employeeName, hours) => ({ workDate, employeeId, employeeName, hours });
+        await press('download', response({
+            rows: [
+                row('2026-12-14', 'e2', 'Sam', 0.1),
+                row('2026-12-14', 'e3', 'Amy', 5),
+                row('2026-12-15', 'e2', 'Sam', 0.2),
+                row('2026-12-15', 'e1', 'Amy', 7)
+            ],
+            totalHours: 12.3
+        }));
+
+        const tables = doc.autoTable.mock.calls.map(([table]) => ({
+            head: table.head[0],
+            body: table.body,
+            total: table.foot[0][1]
+        }));
+        expect(tables[0].head).toEqual(['Day', 'Date', 'Employee', 'Hours Worked']);
+        expect(tables[0].body).toHaveLength(4);
+        expect(tables[0].total).toBe('12.3');
+        const head = ['Day', 'Date', 'Hours Worked'];
+        // Two people called Amy stay apart
+        expect(tables.slice(1)).toEqual([
+            { head, body: [['Monday', '2026-12-14', '5']], total: '5' },
+            { head, body: [['Tuesday', '2026-12-15', '7']], total: '7' },
+            { head, body: [['Monday', '2026-12-14', '0.1'], ['Tuesday', '2026-12-15', '0.2']], total: '0.3' }
+        ]);
+        expect(doc.addPage).toHaveBeenCalledTimes(3);
     });
 
     it('blocks the download and lists who has to act', async () => {

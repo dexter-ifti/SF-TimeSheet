@@ -141,53 +141,31 @@ export default class CreateProjectTimesheet extends LightningElement {
         return new Uint8Array(await response.arrayBuffer());
     }
 
+    // All employees together first, then each employee on their own page.
     createPdf({ projectName, rows, totalHours, billableHours }, startDate, endDate, logo, isDraft) {
         const doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-        doc.setFontSize(12);
-        const projectLines = doc.splitTextToSize('Project: ' + projectName, 180);
-        const periodY = 45 + projectLines.length * 6;
-        const period = this.formatPeriod(startDate, endDate);
-        const tableY = periodY + 18;
         const title = `Timesheet_${startDate}_${endDate}`;
         doc.setProperties({ title });
+        const project = 'Project: ' + projectName;
+        const period = 'Period: ' + this.formatPeriod(startDate, endDate);
 
-        doc.autoTable({
-            head: [['Day', 'Date', 'Employee', 'Hours Worked']],
-            body: rows.map(row => {
-                const day = WEEKDAYS[new Date(row.workDate + 'T00:00:00Z').getUTCDay()];
-                return [day, row.workDate, row.employeeName || 'Unknown employee', String(row.hours)];
-            }),
-            foot: [[{ content: 'Total Hours Worked', colSpan: 3 }, String(totalHours)]],
-            margin: { top: tableY, bottom: 17, left: 15, right: 15 },
-            theme: 'grid',
-            headStyles: { fillColor: [0, 56, 101], fontSize: 12 },
-            bodyStyles: { fontSize: 11 },
-            footStyles: { fillColor: [157, 196, 75], textColor: [0, 56, 101], fontSize: 11 },
-            columnStyles: { 0: { cellWidth: 30 }, 1: { cellWidth: 30 }, 3: { cellWidth: 33 } },
-            didParseCell: ({ row, column, cell, section }) => {
-                if (column.index === 3) {
-                    cell.styles.halign = 'right';
-                }
-                if (section === 'body' && ['Saturday', 'Sunday'].includes(row.raw[0])) {
-                    cell.styles.fillColor = [226, 226, 226];
-                }
-            },
-            willDrawPage: () => {
-                doc.addImage(logo, 'PNG', 165, 2, 30, 30);
-                doc.setFontSize(22);
-                doc.setTextColor(0, 56, 101);
-                doc.text(title, 18, 25);
-                doc.setDrawColor(123, 0, 166);
-                doc.line(15, 34, 195, 34);
-                doc.line(15, 35, 195, 35);
-                doc.setFontSize(12);
-                doc.setTextColor(0, 0, 0);
-                doc.text(projectLines, 15, 45);
-                doc.text('Period: ' + period, 15, periodY);
-                doc.text('Billable Hours: ' + billableHours, 15, periodY + 6);
-            },
-            rowPageBreak: 'avoid',
-            showFoot: 'lastPage'
+        this.addHoursTable(doc, {
+            title,
+            logo,
+            details: [project, period, 'Billable Hours: ' + billableHours],
+            rows,
+            totalHours,
+            showEmployee: true
+        });
+        this.groupByEmployee(rows).forEach(employee => {
+            doc.addPage();
+            this.addHoursTable(doc, {
+                title,
+                logo,
+                details: [project, 'Employee: ' + employee.name, period],
+                rows: employee.rows,
+                totalHours: employee.totalHours
+            });
         });
 
         const pageCount = doc.getNumberOfPages();
@@ -204,6 +182,72 @@ export default class CreateProjectTimesheet extends LightningElement {
             this.addDraftWatermark(doc, pageCount);
         }
         return doc.output('blob');
+    }
+
+    // Grouped by Id because two employees can have the same name.
+    groupByEmployee(rows) {
+        const employees = new Map();
+        rows.forEach(row => {
+            if (!employees.has(row.employeeId)) {
+                employees.set(row.employeeId, { name: row.employeeName || 'Unknown employee', rows: [] });
+            }
+            employees.get(row.employeeId).rows.push(row);
+        });
+        return [...employees.values()]
+            .map(employee => ({
+                ...employee,
+                // Hours have two decimals; rounding removes floating point noise from the sum
+                totalHours: Math.round(employee.rows.reduce((sum, row) => sum + row.hours, 0) * 100) / 100
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    addHoursTable(doc, { title, logo, details, rows, totalHours, showEmployee }) {
+        doc.setFontSize(12);
+        const detailLines = details.flatMap(detail => doc.splitTextToSize(detail, 180));
+        const hoursColumn = showEmployee ? 3 : 2;
+
+        doc.autoTable({
+            head: [['Day', 'Date', ...(showEmployee ? ['Employee'] : []), 'Hours Worked']],
+            body: rows.map(row => {
+                const day = WEEKDAYS[new Date(row.workDate + 'T00:00:00Z').getUTCDay()];
+                const employee = showEmployee ? [row.employeeName || 'Unknown employee'] : [];
+                return [day, row.workDate, ...employee, String(row.hours)];
+            }),
+            foot: [[{ content: 'Total Hours Worked', colSpan: hoursColumn }, String(totalHours)]],
+            margin: { top: 51 + detailLines.length * 6, bottom: 17, left: 15, right: 15 },
+            theme: 'grid',
+            headStyles: { fillColor: [0, 56, 101], fontSize: 12 },
+            bodyStyles: { fontSize: 11 },
+            footStyles: { fillColor: [157, 196, 75], textColor: [0, 56, 101], fontSize: 11 },
+            columnStyles: {
+                0: { cellWidth: showEmployee ? 30 : 'auto' },
+                1: { cellWidth: showEmployee ? 30 : 'auto' },
+                [hoursColumn]: { cellWidth: 33 }
+            },
+            didParseCell: ({ row, column, cell, section }) => {
+                if (column.index === hoursColumn) {
+                    cell.styles.halign = 'right';
+                }
+                if (section === 'body' && ['Saturday', 'Sunday'].includes(row.raw[0])) {
+                    cell.styles.fillColor = [226, 226, 226];
+                }
+            },
+            willDrawPage: () => {
+                doc.addImage(logo, 'PNG', 165, 2, 30, 30);
+                doc.setFontSize(22);
+                doc.setTextColor(0, 56, 101);
+                doc.text(title, 18, 25);
+                doc.setDrawColor(123, 0, 166);
+                doc.line(15, 34, 195, 34);
+                doc.line(15, 35, 195, 35);
+                doc.setFontSize(12);
+                doc.setTextColor(0, 0, 0);
+                detailLines.forEach((line, index) => doc.text(line, 15, 45 + index * 6));
+            },
+            rowPageBreak: 'avoid',
+            showFoot: 'lastPage'
+        });
     }
 
     addDraftWatermark(doc, pageCount) {

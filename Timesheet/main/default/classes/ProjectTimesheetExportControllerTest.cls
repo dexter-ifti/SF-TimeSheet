@@ -50,6 +50,7 @@ private class ProjectTimesheetExportControllerTest {
             Assert.areEqual(3, rows.size(), 'Expected one row per employee and date.');
             Assert.areEqual(firstDay, rows[0].get('workDate'));
             Assert.areEqual('Amy', rows[0].get('employeeName'));
+            Assert.areEqual(amy.Id, rows[0].get('employeeId'), 'The PDF groups its employee pages by this Id.');
             Assert.areEqual(3.0, rows[0].get('hours'), 'Sum both activities and exclude Project B.');
             Assert.areEqual('Sam', rows[1].get('employeeName'));
             Assert.areEqual(2.0, rows[1].get('hours'));
